@@ -54,3 +54,10 @@ def test_parse_name(name: str, family: str, effort: str, reasoning: bool) -> Non
 def test_cases_are_real_names() -> None:
     names = {m["name"] for m in json.loads(FIXTURE.read_text())["data"]}
     assert {c[0] for c in CASES} <= names
+
+
+def test_persistent_is_an_effort() -> None:
+    # Newer than the fixture, so it can't sit in CASES.
+    assert parse_name("GPT-6.3 Astra (Persistent)") == ParsedName(
+        "GPT-6.3 Astra", "persistent", reasoning=True
+    )

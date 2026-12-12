@@ -27,7 +27,7 @@ Python kernel:
   blended price;
 - clicking a legend entry hides that family, together with its label;
 - Y buttons switch between **Intelligence**, **Coding** and **Agentic**;
-- X buttons (log scale) switch between **cost per task**, **median time to first
+- X buttons (log scale) switch between **cost per task**, **time to first
   answer token** and **blended price per 1M tokens**;
 - a **Pareto frontier** toggle overlays the frontier for the current X/Y pair.
 
@@ -48,7 +48,11 @@ The ladder chart has the same Y buttons.
   - `(Adaptive Reasoning, Max Effort, Default Fallback)` → `max`
   - `(Reasoning)` → `default`
 
-  `minimal` and non-reasoning variants are dropped.
+  `(Persistent)` → `persistent`, ordered above `max`. `minimal` and non-reasoning
+  variants are dropped.
+- **Latency:** the median from `performance` when AA sends one, otherwise the mean
+  from `performance_v3`. Since 2026-12 the medians come back null, so time to first
+  answer token and tokens/s are means, and end-to-end time is missing.
 - **Blended price** is Pro-only, so it is **computed here** as
   `(3 × input + 1 × output) / 4` and labelled "computed".
 - **Current vs deprecated:** there is no status field, so `config.toml` holds a
