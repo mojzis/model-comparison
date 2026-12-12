@@ -9,12 +9,14 @@ parenthetical. Formats seen in the wild:
     Claude Sonnet 5 (Non-reasoning, High Effort)
     Claude 4.5 Haiku (Reasoning)           o3
     GPT-5.5 Instant (June 2026)            <- not an effort parenthetical
+    GPT-6.3 Astra (Persistent)
 """
 
 import re
 from dataclasses import dataclass
 
-EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# "persistent" (GPT-6.3 Astra onward) sits above max: it costs more per task.
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "persistent")
 DEFAULT_EFFORT = "default"  # model has no effort variants
 EFFORT_ORDER = (*EFFORTS, DEFAULT_EFFORT)
 # "minimal" (old GPT-5 models only) is parsed but, not being in EFFORT_ORDER,
@@ -22,7 +24,8 @@ EFFORT_ORDER = (*EFFORTS, DEFAULT_EFFORT)
 
 _TRAILING_PARENS = re.compile(r"^(?P<base>.*?)\s*\((?P<inner>[^()]*)\)\s*$")
 _EFFORT_TOKEN = re.compile(
-    r"^(?P<effort>minimal|low|medium|high|xhigh|max)(?:\s+effort)?$", re.IGNORECASE
+    r"^(?P<effort>minimal|low|medium|high|xhigh|max|persistent)(?:\s+effort)?$",
+    re.IGNORECASE,
 )
 _FALLBACK_TOKEN = re.compile(r"\bfallback$", re.IGNORECASE)
 _REASONING_TOKENS = {"reasoning": True, "adaptive reasoning": True, "thinking": True}

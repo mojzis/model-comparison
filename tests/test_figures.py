@@ -14,7 +14,7 @@ from aa_lib.figures import (
 from aa_lib.page import changes_link_html, changes_page, chart_page
 
 N_FAMILIES = 8  # config allowlist, all present in the fixture
-N_EFFORTS = 6
+N_EFFORTS = 7
 
 
 @pytest.fixture(scope="module")

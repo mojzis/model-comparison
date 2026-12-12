@@ -14,6 +14,7 @@ from aa_lib.tidy import (
     diff_snapshots,
     line_key,
     load_previous,
+    normalize,
     pareto_frontier,
     select_current,
     write_tidy,
@@ -32,6 +33,44 @@ def test_normalize_keeps_every_entry_and_computes_blend(all_rows: pl.DataFrame) 
     assert opus_max["price_blended_3to1"] == pytest.approx((3 * 4 + 20) / 4)
     assert opus_max["index_version"] == "4.3"
     assert opus_max["released"] == date(2026, 9, 22)
+
+
+def _latency_row(performance: dict, performance_v3: dict | None) -> dict:
+    entry = {
+        "name": "GPT-6.3 Astra (Max)",
+        "performance": performance,
+        "performance_v3": performance_v3,
+    }
+    return normalize({"data": [entry]}, date(2026, 12, 12)).row(0, named=True)
+
+
+def test_latency_prefers_median_over_v3_mean() -> None:
+    row = _latency_row(
+        {"median_time_to_first_answer_token_seconds": 9.5},
+        {"mean_time_to_first_answer_token_seconds": 4.0},
+    )
+    assert row["ttfat_s"] == pytest.approx(9.5)
+
+
+def test_latency_falls_back_to_v3_mean_when_median_is_null() -> None:
+    row = _latency_row(
+        {
+            "median_time_to_first_answer_token_seconds": None,
+            "median_output_tokens_per_second": None,
+        },
+        {
+            "mean_time_to_first_answer_token_seconds": 103.19,
+            "mean_output_tokens_per_second": 64,
+        },
+    )
+    assert row["ttfat_s"] == pytest.approx(103.19)
+    assert row["tps"] == pytest.approx(64)
+    assert row["e2e_s"] is None  # v3 has no end-to-end time
+
+
+def test_latency_stays_null_without_v3() -> None:
+    row = _latency_row({"median_time_to_first_answer_token_seconds": None}, None)
+    assert row["ttfat_s"] is None
 
 
 def test_normalize_never_imputes(all_rows: pl.DataFrame) -> None:
@@ -176,7 +215,7 @@ def test_change_lines_summarizes_latency(tidy: pl.DataFrame) -> None:
     lines = change_lines(diff_snapshots(prev, tidy.head(34)))
     assert lines[0].startswith("removed: ")
     assert any("input price" in line for line in lines)
-    assert lines[-1].startswith("latency/speed medians updated for ")
+    assert lines[-1].startswith("latency/speed figures updated for ")
 
 
 # --- allowlist check ------------------------------------------------------------

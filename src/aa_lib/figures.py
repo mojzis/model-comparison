@@ -27,6 +27,7 @@ EFFORT_MARKERS = {
     "high": ("square", 10),
     "xhigh": ("diamond", 12),
     "max": ("star", 15),
+    "persistent": ("hexagram", 16),
     "default": ("x", 10),
 }
 NEUTRAL = "#6E6E73"
@@ -63,7 +64,7 @@ X_AXES = (
     Axis(
         "ttfat_s",
         "Time to answer",
-        "Median time to first answer token (s, log)",
+        "Time to first answer token (s, log)",
         (0.3, 1, 3, 10, 30, 100, 300, 1000),
         ("0.3 s", "1 s", "3 s", "10 s", "30 s", "100 s", "300 s", "1000 s"),
     ),

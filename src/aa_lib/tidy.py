@@ -74,6 +74,18 @@ def _dig(obj: Any, *keys: str) -> Any:
     return obj
 
 
+def _latency(model: dict[str, Any], metric: str) -> Any:
+    """Median from `performance`; else the mean from `performance_v3`.
+
+    Since 2026-12 the free API returns the medians as null and reports means
+    under `performance_v3` instead (which has no end-to-end time).
+    """
+    median = _dig(model, "performance", f"median_{metric}")
+    if median is not None:
+        return median
+    return _dig(model, "performance_v3", f"mean_{metric}")
+
+
 def normalize(payload: dict[str, Any], fetched_day: date) -> pl.DataFrame:
     """One row per API model entry; effort/family parsed from the name.
 
@@ -107,13 +119,11 @@ def normalize(payload: dict[str, Any], fetched_day: date) -> pl.DataFrame:
                 ),
                 "price_in": _dig(m, "pricing", "price_1m_input_tokens"),
                 "price_out": _dig(m, "pricing", "price_1m_output_tokens"),
-                "ttfat_s": _dig(
-                    m, "performance", "median_time_to_first_answer_token_seconds"
-                ),
+                "ttfat_s": _latency(m, "time_to_first_answer_token_seconds"),
                 "e2e_s": _dig(
                     m, "performance", "median_end_to_end_response_time_seconds"
                 ),
-                "tps": _dig(m, "performance", "median_output_tokens_per_second"),
+                "tps": _latency(m, "output_tokens_per_second"),
                 "released": m.get("release_date"),
             }
         )
@@ -295,7 +305,7 @@ def _fmt(v: float | None) -> str:
 
 
 def change_lines(changes: pl.DataFrame) -> list[str]:
-    """Human-readable summary. Latency medians move daily, so they're counted,
+    """Human-readable summary. Latency figures move daily, so they're counted,
     not listed."""
     lines = []
     for r in changes.filter(pl.col("change") != "changed").iter_rows(named=True):
@@ -310,7 +320,7 @@ def change_lines(changes: pl.DataFrame) -> list[str]:
     latency = changes.filter(pl.col("field").is_in(LATENCY_COLUMNS))
     if not latency.is_empty():
         n = latency.select(KEY).unique().height
-        lines.append(f"latency/speed medians updated for {n} model/effort rows")
+        lines.append(f"latency/speed figures updated for {n} model/effort rows")
     return lines
 
 
