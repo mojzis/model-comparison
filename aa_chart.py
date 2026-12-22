@@ -16,6 +16,7 @@ def _():
     from aa_lib.config import load_config
     from aa_lib.fetch import load_or_fetch
     from aa_lib.figures import ladder_figure, main_figure
+    from aa_lib.frontiercode import add_scores, load_board
     from aa_lib.page import (
         byline_html,
         changes_link_html,
@@ -37,6 +38,7 @@ def _():
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     return (
         UTC,
+        add_scores,
         allowlist_warnings,
         byline_html,
         change_lines,
@@ -47,6 +49,7 @@ def _():
         datetime,
         diff_snapshots,
         ladder_figure,
+        load_board,
         load_config,
         load_or_fetch,
         load_previous,
@@ -90,6 +93,26 @@ def _(UTC, cfg, datetime, load_or_fetch, logging, os):
 
 
 @app.cell
+def _(UTC, cfg, datetime, load_board, os):
+    # 2b. Coding scores: Cognition's FrontierCode board. Never fails the run; falls
+    # back to the newest saved snapshot.
+    board = load_board(
+        cfg.frontiercode_dir,
+        datetime.now(UTC).date(),
+        offline=os.environ.get("AA_OFFLINE") == "1",
+        timeout_s=cfg.timeout_s,
+    )
+    return (board,)
+
+
+@app.cell
+def _(board, fetched, index_version):
+    # Where the data came from; every chart and page credits these.
+    sources = {"fetched": fetched, "version": index_version, "board": board}
+    return (sources,)
+
+
+@app.cell
 def _(normalize, snapshot):
     # 3-4. Normalize: one row per API entry, family/effort parsed from the name.
     all_rows = normalize(snapshot.payload, snapshot.day)
@@ -97,10 +120,10 @@ def _(normalize, snapshot):
 
 
 @app.cell
-def _(all_rows, cfg, select_current):
+def _(add_scores, all_rows, board, cfg, select_current):
     # 5. Filter: configured vendors, allowlisted families, reasoning variants,
-    # known efforts, at least one index present.
-    tidy = select_current(all_rows, cfg.vendors)
+    # known efforts, Intelligence Index present. Then join the coding scores.
+    tidy = add_scores(select_current(all_rows, cfg.vendors), board)
     return (tidy,)
 
 
@@ -134,35 +157,26 @@ def _(all_rows, allowlist_warnings, cfg, mo):
 
 @app.cell
 def _(
-    byline_html,
-    cfg,
-    change_lines,
-    changes,
-    changes_link_html,
-    fetched,
-    index_version,
-    mo,
-    prev_label,
+    byline_html, cfg, change_lines, changes, changes_link_html, mo, prev_label, sources
 ):
     # 8. Header. The change list itself lives on changes.html (next cell).
     lines = change_lines(changes)
     mo.Html(
         f"<h1>{cfg.title}</h1>"
-        f"<p>{byline_html(fetched, index_version)}</p>"
+        f"<p>{byline_html(**sources)}</p>"
         f"{changes_link_html(lines, prev_label)}"
     )
     return (lines,)
 
 
 @app.cell
-def _(cfg, changes_page, fetched, index_version, lines, prev_label, write_page):
+def _(cfg, changes_page, lines, prev_label, sources, write_page):
     # 8b. Change list page (out/changes.html), written atomically.
     _ = write_page(
         cfg.changes_html,
         changes_page(
             cfg.title,
-            fetched=fetched,
-            version=index_version,
+            **sources,
             change_lines=lines,
             prev_label=prev_label,
         ),
@@ -170,17 +184,17 @@ def _(cfg, changes_page, fetched, index_version, lines, prev_label, write_page):
 
 
 @app.cell
-def _(cfg, fetched, guarded, index_version, main_figure):
+def _(cfg, guarded, main_figure, sources):
     # 9. Main chart.
-    main_fig = main_figure(guarded, cfg, fetched=fetched, version=index_version)
+    main_fig = main_figure(guarded, cfg, **sources)
     main_fig
     return (main_fig,)
 
 
 @app.cell
-def _(cfg, fetched, guarded, index_version, ladder_figure):
+def _(cfg, guarded, ladder_figure, sources):
     # 10. Ladder chart.
-    ladder_fig = ladder_figure(guarded, cfg, fetched=fetched, version=index_version)
+    ladder_fig = ladder_figure(guarded, cfg, **sources)
     ladder_fig
     return (ladder_fig,)
 
@@ -199,16 +213,7 @@ def _(guarded, mo, pl):
 
 @app.cell
 def _(
-    cfg,
-    chart_page,
-    fetched,
-    index_version,
-    ladder_fig,
-    lines,
-    main_fig,
-    mo,
-    prev_label,
-    write_page,
+    cfg, chart_page, ladder_fig, lines, main_fig, mo, prev_label, sources, write_page
 ):
     # 12. Lightweight shareable page (out/chart.html), written atomically.
     _path = write_page(
@@ -216,8 +221,7 @@ def _(
         chart_page(
             cfg.title,
             [("Intelligence vs cost", main_fig), ("Effort ladder", ladder_fig)],
-            fetched=fetched,
-            version=index_version,
+            **sources,
             change_lines=lines,
             prev_label=prev_label,
         ),

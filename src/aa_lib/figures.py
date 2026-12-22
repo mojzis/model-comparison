@@ -12,12 +12,14 @@ so exactly one is drawable for any pair of selections.
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 import plotly.graph_objects as go
 import polars as pl
 
 from aa_lib.config import Config
+from aa_lib.frontiercode import COST, SCORE, Board
 from aa_lib.parse import EFFORT_ORDER
 from aa_lib.tidy import pareto_frontier
 
@@ -50,8 +52,7 @@ class Axis:
 
 Y_AXES = (
     Axis("index_score", "Intelligence", "AA Intelligence Index v{version}"),
-    Axis("coding_index", "Coding", "AA Coding Index v{version}"),
-    Axis("agentic_index", "Agentic", "AA Agentic Index v{version}"),
+    Axis(SCORE, "Coding", "FrontierCode {coding_version} score (%)"),
 )
 X_AXES = (
     Axis(
@@ -60,6 +61,13 @@ X_AXES = (
         "Cost per Intelligence Index task (USD, log)",
         (0.001, 0.01, 0.1, 1, 10),
         ("$0.001", "$0.01", "$0.1", "$1", "$10"),
+    ),
+    Axis(
+        COST,
+        "Coding cost",
+        "Cost per FrontierCode task (USD, log)",
+        (0.01, 0.1, 1, 10, 100),
+        ("$0.01", "$0.1", "$1", "$10", "$100"),
     ),
     Axis(
         "ttfat_s",
@@ -139,9 +147,9 @@ def _num(v: float | None, fmt: str = ".1f", unit: str = "") -> str:
 
 HOVER = (
     "<b>%{customdata[0]} · %{customdata[1]}</b><br>"
-    "Intelligence %{customdata[2]} · Coding %{customdata[3]} · "
-    "Agentic %{customdata[4]}<br>"
-    "%{customdata[5]}/task · first answer %{customdata[6]} · "
+    "Intelligence %{customdata[2]} · FrontierCode %{customdata[3]}<br>"
+    "%{customdata[4]}/task · %{customdata[5]}/coding task<br>"
+    "first answer %{customdata[6]} · "
     "%{customdata[7]}/1M (3:1)<extra></extra>"
 )
 
@@ -152,9 +160,9 @@ def _customdata(rows: pl.DataFrame) -> list[list[str]]:
             r["family"],
             r["effort"],
             _num(r["index_score"]),
-            _num(r["coding_index"]),
-            _num(r["agentic_index"]),
+            _num(r[SCORE], unit="%"),
             _usd(r["cost_per_task_usd"]),
+            _usd(r[COST]),
             _num(r["ttfat_s"], ".3g", " s"),
             _usd(r["price_blended_3to1"]),
         ]
@@ -162,9 +170,18 @@ def _customdata(rows: pl.DataFrame) -> list[list[str]]:
     ]
 
 
-def attribution(fetched: str, version: str | None) -> str:
+def attribution(fetched: str, version: str | None, board: Board | None) -> str:
     v = f", Intelligence Index v{version}" if version else ""
-    return f"Data: Artificial Analysis free API ({AA_URL}), fetched {fetched}{v}"
+    text = f"Data: Artificial Analysis free API ({AA_URL}), fetched {fetched}{v}"
+    if board:
+        text += f"<br>Coding: {board.credit()} (cognition.com/frontiercode), "
+        text += f"fetched {board.day.isoformat()}"
+    return text
+
+
+def _y_title(axis: Axis, version: str | None, board: Board | None) -> str:
+    coding = (board.version if board else None) or "?"
+    return axis.title.format(version=version or "?", coding_version=coding)
 
 
 # --- ranges and labels -----------------------------------------------------------
@@ -334,7 +351,12 @@ def _menu_label(fig: go.Figure, text: str, x: float, y: float) -> None:
 
 
 def main_figure(
-    df: pl.DataFrame, cfg: Config, *, fetched: str, version: str | None
+    df: pl.DataFrame,
+    cfg: Config,
+    *,
+    fetched: str,
+    version: str | None,
+    board: Board | None,
 ) -> go.Figure:
     """Index (y) vs cost/latency/price (x, log); one line per family through its
     effort levels, effort encoded by marker symbol + size."""
@@ -446,7 +468,7 @@ def main_figure(
             args=[
                 {"y": [t[j] for t in ys_by_trace]},
                 {
-                    "yaxis.title.text": a.title.format(version=version or "?"),
+                    "yaxis.title.text": _y_title(a, version, board),
                     "yaxis.range": yr[j],
                 },
             ],
@@ -482,7 +504,7 @@ def main_figure(
         ),
     ]
 
-    _base_layout(fig, attribution(fetched, version))
+    _base_layout(fig, attribution(fetched, version, board))
     x0 = X_AXES[0]
     fig.update_layout(
         xaxis=dict(
@@ -495,7 +517,7 @@ def main_figure(
             gridcolor="#EEEEF0",
         ),
         yaxis=dict(
-            title=Y_AXES[0].title.format(version=version or "?"),
+            title=_y_title(Y_AXES[0], version, board),
             range=yr[0],
             showgrid=True,
             gridcolor="#EEEEF0",
@@ -534,26 +556,35 @@ def main_figure(
 
 
 def _ladder_labels(
-    rows: pl.DataFrame, col: str, min_sep: float
+    rows: pl.DataFrame, col: str, min_sep: float, top: float
 ) -> tuple[list[Any], list[str]]:
-    """Labels like "max 58", all to the right of the markers, pushed up just
-    enough that consecutive labels are at least `min_sep` apart."""
-    ys, texts = [], []
-    prev: float | None = None
-    for effort, y in zip(rows["effort"].cast(pl.String), rows[col], strict=True):
-        if y is None:
-            ys.append(None)
-            texts.append("")
-            continue
-        yy = y if prev is None else max(y, prev + min_sep)
-        ys.append(yy)
-        texts.append(f"{effort} {y:.0f}")
-        prev = yy
+    """Labels like "max 58", all to the right of the markers, stacked in score order
+    at least `min_sep` apart and never above `top`. A higher effort can score lower,
+    so the stacking order is the score's, not the effort's."""
+    values = rows[col].to_list()
+    efforts = rows["effort"].cast(pl.String).to_list()
+    texts = [
+        "" if y is None else f"{effort} {y:.0f}"
+        for effort, y in zip(efforts, values, strict=True)
+    ]
+    ys = list(values)
+    order = sorted(
+        (i for i, y in enumerate(values) if y is not None), key=ys.__getitem__
+    )
+    for below, i in pairwise(order):
+        ys[i] = max(ys[i], ys[below] + min_sep)
+    for depth, i in enumerate(reversed(order)):
+        ys[i] = min(ys[i], top - depth * min_sep)
     return ys, texts
 
 
 def ladder_figure(
-    df: pl.DataFrame, cfg: Config, *, fetched: str, version: str | None
+    df: pl.DataFrame,
+    cfg: Config,
+    *,
+    fetched: str,
+    version: str | None,
+    board: Board | None,
 ) -> go.Figure:
     """Vertical strip per family: a line from its lowest to highest effort score,
     Claude families left, OpenAI right, same effort markers and y scale."""
@@ -581,7 +612,12 @@ def ladder_figure(
         x = positions[s.family]
         ys = [rows[a.column].to_list() for a in Y_AXES]
         labels = [
-            _ladder_labels(rows, a.column, (yr[j][1] - yr[j][0]) * 0.03)
+            _ladder_labels(
+                rows,
+                a.column,
+                min_sep=(yr[j][1] - yr[j][0]) * 0.03,
+                top=yr[j][1] - (yr[j][1] - yr[j][0]) * 0.015,
+            )
             for j, a in enumerate(Y_AXES)
         ]
         fig.add_trace(
@@ -633,7 +669,7 @@ def ladder_figure(
                     "text": [t[j] for t in texts_by_trace],
                 },
                 {
-                    "yaxis.title.text": a.title.format(version=version or "?"),
+                    "yaxis.title.text": _y_title(a, version, board),
                     "yaxis.range": yr[j],
                 },
             ],
@@ -641,7 +677,7 @@ def ladder_figure(
         for j, a in enumerate(Y_AXES)
     ]
 
-    _base_layout(fig, attribution(fetched, version))
+    _base_layout(fig, attribution(fetched, version, board))
     for label, span in vendor_spans.items():
         fig.add_annotation(
             text=f"<b>{label}</b>",
@@ -662,7 +698,7 @@ def ladder_figure(
             ticks="",
         ),
         yaxis=dict(
-            title=Y_AXES[0].title.format(version=version or "?"),
+            title=_y_title(Y_AXES[0], version, board),
             range=yr[0],
             showgrid=True,
             gridcolor="#EEEEF0",

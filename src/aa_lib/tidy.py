@@ -9,15 +9,17 @@ import polars as pl
 
 from aa_lib.config import Vendor
 from aa_lib.files import dated_files, write_atomic
+from aa_lib.frontiercode import COST, SCORE
 from aa_lib.parse import EFFORT_ORDER, parse_name
 
 EFFORT_DTYPE = pl.Enum(list(EFFORT_ORDER))
 KEY = ["vendor", "family", "effort"]
-INDEX_COLUMNS = ["index_score", "coding_index", "agentic_index"]
 # Everything the charts, table and diff read. The schema guard checks these.
 REQUIRED_COLUMNS = [
     *KEY,
-    *INDEX_COLUMNS,
+    "index_score",
+    SCORE,
+    COST,
     "index_version",
     "cost_per_task_usd",
     "price_in",
@@ -31,7 +33,9 @@ REQUIRED_COLUMNS = [
     "fetched_at",
 ]
 DIFF_COLUMNS = [
-    *INDEX_COLUMNS,
+    "index_score",
+    SCORE,
+    COST,
     "cost_per_task_usd",
     "price_in",
     "price_out",
@@ -50,8 +54,6 @@ _SCHEMA = {
     "name": pl.String,
     "slug": pl.String,
     "index_score": pl.Float64,
-    "coding_index": pl.Float64,
-    "agentic_index": pl.Float64,
     "cost_per_task_usd": pl.Float64,
     "price_in": pl.Float64,
     "price_out": pl.Float64,
@@ -105,12 +107,6 @@ def normalize(payload: dict[str, Any], fetched_day: date) -> pl.DataFrame:
                 "index_score": _dig(
                     m, "evaluations", "artificial_analysis_intelligence_index"
                 ),
-                "coding_index": _dig(
-                    m, "evaluations", "artificial_analysis_coding_index"
-                ),
-                "agentic_index": _dig(
-                    m, "evaluations", "artificial_analysis_agentic_index"
-                ),
                 "cost_per_task_usd": _dig(
                     m,
                     "artificial_analysis_intelligence_index_cost",
@@ -143,7 +139,7 @@ def select_current(
     *,
     include_non_reasoning: bool = False,
 ) -> pl.DataFrame:
-    """Keep configured vendors, allowlisted families, known efforts, any index set.
+    """Keep configured vendors, allowlisted families, known efforts, index set.
 
     Deduplicates (vendor, family, effort), keeping the latest release.
     """
@@ -156,7 +152,7 @@ def select_current(
     out = df.filter(
         allowed,
         pl.col("effort").is_in(list(EFFORT_ORDER)),  # drops "minimal"
-        pl.any_horizontal(pl.col(INDEX_COLUMNS).is_not_null()),
+        pl.col("index_score").is_not_null(),
     )
     if not include_non_reasoning:
         out = out.filter(pl.col("reasoning"))
@@ -291,8 +287,8 @@ def diff_snapshots(prev: pl.DataFrame | None, cur: pl.DataFrame) -> pl.DataFrame
 
 _FIELD_LABELS = {
     "index_score": "Intelligence",
-    "coding_index": "Coding",
-    "agentic_index": "Agentic",
+    SCORE: "FrontierCode",
+    COST: "coding cost/task",
     "cost_per_task_usd": "cost/task",
     "price_in": "input price",
     "price_out": "output price",
