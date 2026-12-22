@@ -18,17 +18,19 @@ reasoning-effort levels. The source is a [marimo](https://marimo.io) notebook
 | `out/chart.html` | A lightweight shareable page: both figures, plotly.js from the CDN, no marimo runtime (~60 KB). |
 | `out/changes.html` | What changed since the previous snapshot. The other pages link to it instead of listing it inline. |
 | `data/raw/YYYY-MM-DD.json` | The raw API response for that day (all pages merged). |
+| `data/frontiercode/YYYY-MM-DD.json` | Coding scores read from the FrontierCode page that day. |
 | `data/tidy/YYYY-MM-DD.parquet` | The tidy frame for that day (one row per model × effort). |
 
 All interactivity is native to Plotly, so it works in the static pages without a
 Python kernel:
 
-- hover shows all three indices, cost per task, time to first answer token and
+- hover shows both scores, both costs per task, time to first answer token and
   blended price;
 - clicking a legend entry hides that family, together with its label;
-- Y buttons switch between **Intelligence**, **Coding** and **Agentic**;
-- X buttons (log scale) switch between **cost per task**, **time to first
-  answer token** and **blended price per 1M tokens**;
+- Y buttons switch between **Intelligence** (Artificial Analysis) and **Coding**
+  (Cognition's FrontierCode);
+- X buttons (log scale) switch between **cost per task** (Intelligence Index),
+  **coding cost** (per FrontierCode task), **time to first answer token** and **blended price per 1M tokens**;
 - a **Pareto frontier** toggle overlays the frontier for the current X/Y pair.
 
 The ladder chart has the same Y buttons.
@@ -59,10 +61,27 @@ The ladder chart has the same Y buttons.
   family allowlist. The notebook warns when AA lists a newer release in the same
   line as an allowlisted family (e.g. an "Opus 5.6" when "Opus 5.5" is listed), or
   when an allowlisted family has disappeared.
-- **Missing values:** rows are dropped only when all three indices are null. Other
+- **Missing values:** rows without an Intelligence Index are dropped. Other
   nulls are never imputed; the point is simply missing from that view.
-- **Index version:** the API reports major.minor only (e.g. `4.3`). The Coding and
-  Agentic indices follow the same version.
+- **Index version:** the API reports major.minor only (e.g. `4.3`). AA stopped
+  publishing its Coding and Agentic indices in 2026-10.
+
+## Coding scores (FrontierCode)
+
+- **Source:** Cognition's public leaderboard, <https://cognition.com/frontiercode>.
+  It lists a score and a cost per task for each model and effort level. No key needed.
+- **No API:** the numbers are read from JSON embedded in the page, at most once per
+  day, and saved to `data/frontiercode/YYYY-MM-DD.json`. If the page is down or its
+  layout changes, the run logs a warning and uses the newest saved file. The charts
+  show the date the scores were fetched.
+- **Score:** a weighted rubric score over 132 tasks; a solution that fails a blocking
+  check gets 0. Each model runs in its vendor's own harness (Claude Code, Codex), so
+  this compares model plus harness.
+- **Caveats:** Cognition also ranks its own models on this board, and it publishes no
+  error bars. Scores can drop at higher effort.
+- **Terms:** Cognition's site terms offer the content for personal use and rule out
+  commercial reuse without written permission.
+- Models missing from the board have no point in the Coding view.
 
 ## Setup
 

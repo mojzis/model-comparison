@@ -74,9 +74,10 @@ def test_latency_stays_null_without_v3() -> None:
 
 
 def test_normalize_never_imputes(all_rows: pl.DataFrame) -> None:
-    opus_max = all_rows.filter(pl.col("slug") == "claude-opus-5-5").row(0, named=True)
-    assert opus_max["coding_index"] is None
-    assert opus_max["agentic_index"] is None
+    sonnet_low = all_rows.filter(
+        pl.col("family") == "Sonnet 5.5", pl.col("effort") == "low"
+    )
+    assert sonnet_low["index_score"].to_list() == [None]
 
 
 def test_select_current_keeps_allowlisted_reasoning_rows(

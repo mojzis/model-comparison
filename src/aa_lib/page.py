@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 
 from aa_lib.figures import AA_URL
 from aa_lib.files import write_text_atomic
+from aa_lib.frontiercode import FRONTIERCODE_URL, Board
 
 _SHELL = """<!doctype html>
 <html lang="en">
@@ -41,11 +42,17 @@ _SHELL = """<!doctype html>
 """
 
 
-def byline_html(fetched: str, version: str | None) -> str:
+def byline_html(fetched: str, version: str | None, board: Board | None) -> str:
     v = f", Intelligence Index v{escape(version)}" if version else ""
+    coding = (
+        f'. Coding: <a href="{FRONTIERCODE_URL}">{escape(board.credit())}</a>, '
+        f"fetched {board.day.isoformat()}"
+        if board
+        else ""
+    )
     return (
         f'Data: <a href="{AA_URL}">Artificial Analysis</a> free API '
-        f"(artificialanalysis.ai), fetched {escape(fetched)}{v}"
+        f"(artificialanalysis.ai), fetched {escape(fetched)}{v}{coding}"
     )
 
 
@@ -71,11 +78,12 @@ def changes_link_html(lines: list[str], prev_label: str) -> str:
     )
 
 
-def changes_page(
+def changes_page(  # noqa: PLR0913 - keyword-only options
     title: str,
     *,
     fetched: str,
     version: str | None,
+    board: Board | None,
     change_lines: list[str],
     prev_label: str,
 ) -> str:
@@ -84,7 +92,7 @@ def changes_page(
     return _SHELL.format(
         title=escape(title),
         page_title=escape(f"{heading}: {title}"),
-        byline=byline_html(fetched, version),
+        byline=byline_html(fetched, version, board),
         body=(
             '<p><a class="back" href="index.html">← Back to the charts</a></p>\n'
             f"<h2>{escape(heading)}</h2>\n{changes_html(change_lines)}"
@@ -98,6 +106,7 @@ def chart_page(  # noqa: PLR0913 - keyword-only options
     *,
     fetched: str,
     version: str | None,
+    board: Board | None,
     change_lines: list[str],
     prev_label: str,
 ) -> str:
@@ -113,7 +122,7 @@ def chart_page(  # noqa: PLR0913 - keyword-only options
     return _SHELL.format(
         title=escape(title),
         page_title=escape(title),
-        byline=byline_html(fetched, version),
+        byline=byline_html(fetched, version, board),
         body="\n".join([changes_link_html(change_lines, prev_label), *parts]),
     )
 

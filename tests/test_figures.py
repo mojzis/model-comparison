@@ -11,6 +11,7 @@ from aa_lib.figures import (
     main_figure,
     nudge_labels,
 )
+from aa_lib.frontiercode import Board
 from aa_lib.page import changes_link_html, changes_page, chart_page
 
 N_FAMILIES = 8  # config allowlist, all present in the fixture
@@ -18,13 +19,13 @@ N_EFFORTS = 7
 
 
 @pytest.fixture(scope="module")
-def main(tidy: pl.DataFrame, cfg: Config) -> go.Figure:
-    return main_figure(tidy, cfg, fetched="2026-09-30", version="4.3")
+def main(tidy: pl.DataFrame, cfg: Config, board: Board) -> go.Figure:
+    return main_figure(tidy, cfg, fetched="2026-09-30", version="4.3", board=board)
 
 
 @pytest.fixture(scope="module")
-def ladder(tidy: pl.DataFrame, cfg: Config) -> go.Figure:
-    return ladder_figure(tidy, cfg, fetched="2026-09-30", version="4.3")
+def ladder(tidy: pl.DataFrame, cfg: Config, board: Board) -> go.Figure:
+    return ladder_figure(tidy, cfg, fetched="2026-09-30", version="4.3", board=board)
 
 
 def _families(fig: go.Figure) -> list[go.Scatter]:
@@ -37,7 +38,7 @@ def test_main_trace_count(main: go.Figure) -> None:
     assert len(_families(main)) == N_FAMILIES
     assert len(labels) == N_FAMILIES
     assert len(frontiers) == len(X_AXES) * len(Y_AXES)
-    assert len(main.data) == 2 * N_FAMILIES + 9 + N_EFFORTS
+    assert len(main.data) == 2 * N_FAMILIES + len(frontiers) + N_EFFORTS
 
 
 def test_main_marker_symbol_per_effort(main: go.Figure, tidy: pl.DataFrame) -> None:
@@ -64,9 +65,10 @@ def test_main_axes(main: go.Figure) -> None:
 
 def test_main_updatemenus(main: go.Figure) -> None:
     y_menu, x_menu, frontier_menu = main.layout.updatemenus
-    assert [b.label for b in y_menu.buttons] == ["Intelligence", "Coding", "Agentic"]
+    assert [b.label for b in y_menu.buttons] == ["Intelligence", "Coding"]
     assert [b.label for b in x_menu.buttons] == [
         "Cost per task",
+        "Coding cost",
         "Time to answer",
         "Blended price",
     ]
@@ -99,10 +101,21 @@ def test_exactly_one_frontier_drawable_per_selection(
 
 
 @pytest.mark.parametrize(
-    "word", ["Intelligence", "Coding", "Agentic", "task", "first answer", "1M"]
+    "word",
+    ["Intelligence", "FrontierCode", "coding task", "task", "first answer", "1M"],
 )
 def test_hover_shows_all_metrics(main: go.Figure, word: str) -> None:
     assert word in _families(main)[0].hovertemplate
+
+
+def test_coding_axis_names_benchmark_version(main: go.Figure) -> None:
+    coding = main.layout.updatemenus[0].buttons[1]
+    assert coding.args[1]["yaxis.title.text"] == "FrontierCode 2.0 score (%)"
+
+
+def test_coding_source_and_date_inside_figure(main: go.Figure) -> None:
+    texts = [a.text for a in main.layout.annotations]
+    assert any("cognition.com/frontiercode" in t and "2026-09-29" in t for t in texts)
 
 
 def test_attribution_inside_figure(main: go.Figure, ladder: go.Figure) -> None:
@@ -111,18 +124,35 @@ def test_attribution_inside_figure(main: go.Figure, ladder: go.Figure) -> None:
         assert any("Artificial Analysis" in t and "2026-09-30" in t for t in texts)
 
 
-def test_ladder_has_three_y_buttons(ladder: go.Figure) -> None:
+def test_ladder_y_buttons(ladder: go.Figure) -> None:
     (menu,) = ladder.layout.updatemenus
-    assert [b.label for b in menu.buttons] == ["Intelligence", "Coding", "Agentic"]
+    assert [b.label for b in menu.buttons] == ["Intelligence", "Coding"]
 
 
 def test_ladder_labels_switch_with_y(ladder: go.Figure) -> None:
     (menu,) = ladder.layout.updatemenus
-    fable_labels = 1  # trace after the first family line
-    intel = menu.buttons[0].args[0]["text"][fable_labels]
-    agentic = menu.buttons[2].args[0]["text"][fable_labels]
-    assert intel[-1] == "max 53"
-    assert agentic[-1] == "max 58"
+    opus_labels = 3  # trace after the second family line
+    intel = menu.buttons[0].args[0]["text"][opus_labels]
+    coding = menu.buttons[1].args[0]["text"][opus_labels]
+    assert intel[-1].startswith("max ")
+    assert coding[0] == "low 15"
+    assert coding[-1] == "max 47"
+
+
+def test_ladder_labels_follow_score_order_and_stay_in_range(
+    tidy: pl.DataFrame, cfg: Config, board: Board
+) -> None:
+    # Opus 5.5 scores lower at max than at low, both near the top of the axis.
+    inverted = tidy.with_columns(
+        frontiercode_score=pl.when(pl.col("family") == "Opus 5.5").then(
+            pl.when(pl.col("effort") == "max").then(50.0).otherwise(50.5)
+        )
+    )
+    fig = ladder_figure(inverted, cfg, fetched="2026-09-30", version="4.3", board=board)
+    button = fig.layout.updatemenus[0].buttons[1]
+    ys, texts = (button.args[0][key][3] for key in ("y", "text"))
+    assert texts[int(ys.index(min(ys)))] == "max 50"
+    assert max(ys) < button.args[1]["yaxis.range"][1]
 
 
 def test_ladder_vendor_order(ladder: go.Figure) -> None:
@@ -154,12 +184,13 @@ def test_nudge_labels_separates_close_labels() -> None:
 
 
 @pytest.fixture(scope="module")
-def page_html(main: go.Figure, ladder: go.Figure) -> str:
+def page_html(main: go.Figure, ladder: go.Figure, board: Board) -> str:
     return chart_page(
         "Title",
         [("Main", main), ("Ladder", ladder)],
         fetched="2026-09-30",
         version="4.3",
+        board=board,
         change_lines=["added: X · max"],
         prev_label="2026-09-29",
     )
@@ -172,6 +203,7 @@ def page_html(main: go.Figure, ladder: go.Figure) -> str:
         "<title>Title</title>",
         '<a href="changes.html">What changed since 2026-09-29 →</a> (1 item)',
         "Artificial Analysis",
+        '<a href="https://cognition.com/frontiercode">FrontierCode 2.0',
     ],
 )
 def test_chart_page_contains(page_html: str, snippet: str) -> None:
@@ -182,11 +214,12 @@ def test_chart_page_links_changes_instead_of_listing(page_html: str) -> None:
     assert "added: X · max" not in page_html
 
 
-def test_changes_page_lists_changes_and_links_back() -> None:
+def test_changes_page_lists_changes_and_links_back(board: Board) -> None:
     html = changes_page(
         "Title",
         fetched="2026-09-30",
         version="4.3",
+        board=board,
         change_lines=["added: X · max", "Y · low: Intelligence 1 → 2"],
         prev_label="2026-09-29",
     )

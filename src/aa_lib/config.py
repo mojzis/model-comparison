@@ -29,6 +29,10 @@ class Config:
         return self.data_dir / "raw"
 
     @property
+    def frontiercode_dir(self) -> Path:
+        return self.data_dir / "frontiercode"
+
+    @property
     def tidy_dir(self) -> Path:
         return self.data_dir / "tidy"
 
